@@ -1112,7 +1112,10 @@ PAGE = r"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Internet quality</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%230288d1'/%3E%3Cg%20transform='translate(2.56%202.56)%20scale(1.12)'%20fill='none'%20stroke='white'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M5%2020v-4M10%2020v-8M15%2020V8M20%2020V4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='7'%20fill='%230288d1'/%3E%3Cg%20transform='translate(2.56%202.56)%20scale(1.12)'%20fill='none'%20stroke='%23fff'%20stroke-width='2'%20stroke-linecap='round'%20stroke-linejoin='round'%3E%3Cpath%20d='M5%2020v-4M10%2020v-8M15%2020V8M20%2020V4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="manifest" href="/pwa/net.webmanifest">
+<link rel="apple-touch-icon" href="/pwa/net-192.png">
+<meta name="theme-color" content="#0288d1">
 <style>
 :root { color-scheme: light;
   --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
@@ -1170,10 +1173,10 @@ th:first-child, td:first-child, th.txt, td.txt { text-align: left; } th { color:
 .ctl button { font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); cursor: pointer; }
 .empty { color: var(--muted); font-size: 13px; padding: 18px 0; }
 .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; }
-.tabs a { font-size: 14px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); text-decoration: none; }
+.tabs a { font-size: 14px; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--ring); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; text-decoration: none; }
 .tabs a.on { font-weight: 600; border-color: var(--ink2); }
 </style></head><body><main>
-<nav class="tabs"><a class="on" href="/">Home internet</a><a href="/netwatch/">Travel laptop &rarr;</a></nav>
+<nav class="tabs"><a href="//home.lan/" aria-label="All services (home.lan)" title="home.lan"><svg viewBox="0 0 24 24" width="18" height="18" style="display:block" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"/></svg></a><a class="on" href="/">Home internet</a><a href="/netwatch/">Travel laptop &rarr;</a></nav>
 <h1>Internet quality</h1>
 <p class="sub">Measured from the Raspberry Pi every minute · <span id="last"></span></p>
 <div class="bar" id="ranges"></div>
@@ -1208,14 +1211,15 @@ const S = D.summary, L = S.labels || {};
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const el = (tag, attrs, text) => { const e = document.createElement(tag); for (const k in (attrs || {})) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
 const svgEl = (tag, attrs) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); return e; };
-const fmtTime = (ts, long) => { const d = new Date(ts * 1000);
-  return long ? d.toLocaleString([], {weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit'})
-              : d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); };
+// Times are always UTC-3, 24 h, and dates dd/mm, whatever the device says: shift, then read the UTC fields.
+const p2 = n => String(n).padStart(2, '0'), brt = ts => new Date(ts * 1000 - 108e5), WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const hm = ts => { const d = brt(ts); return p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes()); };
+const ddmm = ts => { const d = brt(ts); return p2(d.getUTCDate()) + '/' + p2(d.getUTCMonth() + 1); };
+const fmtTime = (ts, long) => long ? WD[brt(ts).getUTCDay()] + ' ' + ddmm(ts) + ' ' + hm(ts) : hm(ts);
 // short axis labels: time of day for 6h/24h, weekday + hour for 7d, date for 30d
-const fmtAxis = ts => { const d = new Date(ts * 1000);
-  if (D.range === '30d') return d.toLocaleDateString([], {day: 'numeric', month: 'short'});
-  if (D.range === '7d') return d.toLocaleDateString([], {weekday: 'short'}) + ' ' + d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-  return d.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'}); };
+const fmtAxis = ts => D.range === '30d' ? ddmm(ts) : D.range === '7d' ? WD[brt(ts).getUTCDay()] + ' ' + hm(ts) : hm(ts);
+const chartLabel = s => s.replace(/^ISP hop \(.*\)$/, 'ISP hop');      // its address is in the legend and the table
+const textWidth = (() => { const c = document.createElement('canvas').getContext('2d'); c.font = '12px system-ui, -apple-system, "Segoe UI", sans-serif'; return t => c.measureText(t).width; })();
 const tickCount = pw => Math.max(2, Math.min(6, Math.floor(pw / 120)));
 const fmtMs = v => v == null ? '–' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms';
 const ago = ts => { if (!ts) return 'never'; const s = Math.max(0, D.now - ts);
@@ -1280,7 +1284,8 @@ function lineChart(parent, title, caption, unit, series, opts) {
   const n = D.n, t = i => D.t0 + i * D.step;
   function draw() {
     box.querySelectorAll('svg').forEach(e => e.remove());
-    const W = Math.max(300, box.clientWidth), H = 190, m = {l: 44, r: has.length > 1 ? 96 : 16, t: 8, b: 22};
+    const W = Math.max(300, box.clientWidth), H = 190, ends0 = has.length > 1 && W >= 560,      // no room on a phone: the legend above has the names
+      m = {l: 44, r: ends0 ? Math.ceil(Math.max(...has.map(s => textWidth(chartLabel(s.label))))) + 12 : 16, t: 8, b: 22};
     const pw = W - m.l - m.r, ph = H - m.t - m.b;
     let max = 0; for (const s of has) for (const v of s.values) if (v != null && v > max) max = v;
     if (opts.cap && max > opts.cap) max = opts.cap;
@@ -1295,9 +1300,9 @@ function lineChart(parent, title, caption, unit, series, opts) {
     for (const s of has) { let d = '', pen = false; s.values.forEach((v, i) => { if (v == null) { pen = false; return; } d += (pen ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1); pen = true; });
       svg.append(svgEl('path', {d, fill: 'none', stroke: css(s.color), 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round'}));
       for (let i = s.values.length - 1; i >= 0; i--) if (s.values[i] != null) { ends.push({s, i, y: Y(s.values[i])}); break; } }
-    if (has.length > 1) { ends.sort((a, b) => a.y - b.y); let lastY = -1e9;
+    if (ends0) { ends.sort((a, b) => a.y - b.y); let lastY = -1e9;
       for (const e of ends) { if (e.y - lastY < 13) continue; lastY = e.y;
-        const tx = svgEl('text', {x: m.l + pw + 6, y: e.y + 4, class: 'lbl'}); tx.textContent = e.s.label; svg.append(tx); } }
+        const tx = svgEl('text', {x: m.l + pw + 6, y: e.y + 4, class: 'lbl'}); tx.textContent = chartLabel(e.s.label); svg.append(tx); } }
     for (const e of ends) svg.append(svgEl('circle', {cx: X(e.i), cy: e.y, r: 4, fill: css(e.s.color), stroke: css('--surface'), 'stroke-width': 2}));
     const cross = svgEl('line', {y1: m.t, y2: m.t + ph, stroke: css('--axis'), 'stroke-width': 1, visibility: 'hidden'}); svg.append(cross);
     const hit = svgEl('rect', {x: m.l, y: m.t, width: pw, height: ph, fill: 'transparent', tabindex: 0}); svg.append(hit);
@@ -1338,7 +1343,7 @@ function lossStrip(parent) {
     const pw = W - m.l - m.r, cw = pw / st.n;
     const svg = svgEl('svg', {viewBox: `0 0 ${W} ${H}`, height: H, role: 'img', 'aria-label': 'Packet loss per target'});
     rows.forEach((k, r) => { const y = m.t + r * (rowH + 4);
-      const tx = svgEl('text', {x: m.l - 8, y: y + rowH / 2 + 4, 'text-anchor': 'end', class: 'lbl'}); tx.textContent = L[k] || k; svg.append(tx);
+      const tx = svgEl('text', {x: m.l - 8, y: y + rowH / 2 + 4, 'text-anchor': 'end', class: 'lbl'}); tx.textContent = chartLabel(L[k] || k); svg.append(tx);
       svg.append(svgEl('rect', {x: m.l, y, width: pw, height: rowH, rx: 4, fill: css('--grid'), opacity: 0.45}));
       st.rows[k].forEach((c, i) => { if (!c) return; const g = cw > 6 ? 2 : 0;
         const cell = svgEl('rect', {x: m.l + i * cw + g / 2, y, width: Math.max(1, cw - g), height: rowH, rx: cw > 8 ? 3 : 0, tabindex: 0,
@@ -1491,7 +1496,7 @@ laptopPresence(charts);
 // speed by hour of day (clean laptop tests in the shown range)
 (function () {
   const box = document.getElementById('hours'); const t = (D.speed || []).filter(s => s.source === 'laptop' && s.down_mbps != null && !s.contended);
-  const by = {}; for (const s of t) (by[new Date(s.ts * 1000).getHours()] = by[new Date(s.ts * 1000).getHours()] || []).push(s);
+  const by = {}; for (const s of t) (by[brt(s.ts).getUTCHours()] ||= []).push(s);
   if (t.length < 4) { box.append(el('div', {class: 'empty'}, 'Needs a few clean laptop tests in this range.')); return; }
   const med = a => { a = a.slice().sort((x, y) => x - y); const m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
   const lg = el('div', {class: 'legend'}); for (const [lab, c] of [['Download', '--down'], ['Upload', '--up']]) { const i = el('span'); const k = el('span', {class: 'sw'}); k.style.background = css(c); i.append(k, document.createTextNode(lab)); lg.append(i); } box.append(lg);
