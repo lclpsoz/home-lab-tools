@@ -22,6 +22,7 @@ import glob
 import hmac
 import ipaddress
 import http.client
+import ctypes
 import json
 import os
 import random
@@ -96,7 +97,7 @@ LABELS = {"router": "Router", "isp": "ISP hop", "cloudflare": "Cloudflare",
 RANGES = {"6h": (6 * 3600, 60, 900), "24h": (86400, 300, 3600),
           "7d": (7 * 86400, 1800, 6 * 3600), "30d": (30 * 86400, 7200, 86400)}
 STOP = threading.Event()
-STATE = {"speed_running": False, "speed_last_start": 0.0, "started": time.time(),
+STATE = {"clock_ok": False, "speed_running": False, "speed_last_start": 0.0, "started": time.time(),
          "laptop_req": None, "laptop_last_start": 0.0, "laptop_active_until": 0.0, "laptop_last_hb": None,
          "laptop_every_min": LAPTOP_EVERY_MIN, "laptop_plan": None, "laptop_last_light": 0.0,
          "isp": {"auto": dict(PING_TARGETS).get("isp") == "auto", "host": None, "found": 0.0, "tried": 0.0,
@@ -392,6 +393,20 @@ def speedtest(trigger):
 
 # --------------------------------------------------------------------------- storage
 
+def clock_ok():
+    """The Pi has no clock battery: after a power cut it runs in the past until the internet sets its time. False until
+    then, for at most 10 min after its start (without internet the time never gets set, and that is worth recording)."""
+    if STATE["clock_ok"]:
+        return True
+    try:
+        with open("/proc/uptime") as f:
+            up = float(f.read().split()[0])
+        STATE["clock_ok"] = up > 600 or ctypes.CDLL(None).adjtimex(ctypes.create_string_buffer(512)) != 5   # 5: not set
+    except (OSError, ValueError, AttributeError):
+        STATE["clock_ok"] = True
+    return STATE["clock_ok"]
+
+
 class Store:
     def __init__(self, path):
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
@@ -413,11 +428,15 @@ class Store:
             self.db.execute("CREATE INDEX IF NOT EXISTS laptop_ts ON laptop (ts)")
 
     def add(self, ts, kind, target, ok, ms=None, loss=None, extra=None):
+        if not clock_ok():
+            return                            # it would land on top of real samples from before the power cut
         with self.lock:
             self.buf.append((int(ts), kind, target, int(bool(ok)), ms, loss,
                              json.dumps(extra, separators=(",", ":")) if extra else None))
 
     def add_laptop(self, ts, up_s, susp_s, rx, tx, extra):
+        if not clock_ok():
+            return
         with self.lock:
             self.lbuf.append((int(ts), up_s, susp_s, rx, tx, json.dumps(extra, separators=(",", ":"))))
 
@@ -641,11 +660,15 @@ LAP_DIAG = {
 
 
 def laptop_outage(body):
-    """Samples the laptop took while it was at home and could not reach netq (sent once it can again)."""
+    """Samples the laptop took while it was at home and could not reach netq (sent once it can again).
+    None: the Pi's clock is still in the past, so they would look like the future; the laptop keeps them and tries again."""
     samples = body.get("samples")
     if not isinstance(samples, list):
         return {"ok": False, "reason": "no samples"}
     now = time.time()
+    newest = max((_num(s.get("ts")) or 0 for s in samples if isinstance(s, dict)), default=0)
+    if not clock_ok() or newest > now + 120:
+        return None
     kept = 0
     for smp in samples[-1000:]:
         if not isinstance(smp, dict):
@@ -1578,6 +1601,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, b"bad request\n", "text/plain")
         reply = {"/api/laptop/poll": laptop_poll, "/api/laptop/light": laptop_light,
                  "/api/laptop/outage": laptop_outage}.get(path, laptop_result)(body)
+        if reply is None:
+            return self._send(503, b"clock not set yet, try again\n", "text/plain")
         self._send(200, json.dumps(reply).encode(), "application/json")
 
     def _laptop_control(self, path):
